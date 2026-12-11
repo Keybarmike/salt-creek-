@@ -64,7 +64,7 @@
 </div>
 <script>
   const OFFSET_MINUTES = 190;
-  let dayPoints = [];
+  let dayPoints = new Array();
   let cutoff = parseFloat(localStorage.getItem('silkHopeCutoff') || '5.0');
   const datePicker = document.getElementById('datePicker');
   const cutoffSlider = document.getElementById('cutoffSlider');
@@ -79,7 +79,7 @@
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   }
   function apiDateStr(d) { return localDateStr(d).replace(/-/g, ''); }
-  function fmtTime(d) { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  function fmtTime(d) { return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
 
   function setCutoff(val) {
     cutoff = parseFloat(val);
@@ -96,22 +96,22 @@
 
   async function loadData() {
     const sel = datePicker.value;
-    const [y, m, d] = sel.split('-').map(Number);
-    const start = new Date(y, m - 1, d - 1);
-    const end = new Date(y, m - 1, d + 1);
+    const parts = sel.split('-').map(Number);
+    const start = new Date(parts.at(0), parts.at(1) - 1, parts.at(2) - 1);
+    const end = new Date(parts.at(0), parts.at(1) - 1, parts.at(2) + 1);
     const host = 'https://' + 'api.tidesandcurrents.noaa.gov/api/prod/datagetter';
     const url = host + '?product=predictions&application=SaltCreekApp&begin_date=' + apiDateStr(start) + '&end_date=' + apiDateStr(end) + '&datum=MLLW&station=8670870&time_zone=lst_ldt&units=english&interval=15&format=json';
     try {
       const res = await fetch(url);
       const json = await res.json();
-      dayPoints = (json.predictions || []).map(p => {
+      dayPoints = (json.predictions || new Array()).map(p => {
         const dt = new Date(p.t.replace(' ', 'T'));
         dt.setMinutes(dt.getMinutes() + OFFSET_MINUTES);
         return { time: dt, height: parseFloat(p.v) };
       }).filter(p => localDateStr(p.time) === sel);
       render();
     } catch (err) {
-      document.getElementById('statusBanner').textContent = 'Offline or NOAA API unreachable';
+      document.getElementById('statusBanner').textContent = 'Error: ' + err.message;
     }
   }
 
@@ -144,14 +144,14 @@
     ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3; ctx.stroke();
 
     const cutY = yOf(cutoff);
-    ctx.beginPath(); ctx.setLineDash([8, 6]); ctx.moveTo(pad.left, cutY); ctx.lineTo(W - pad.right, cutY);
-    ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.setLineDash(new Array(8, 6)); ctx.moveTo(pad.left, cutY); ctx.lineTo(W - pad.right, cutY);
+    ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 3; ctx.stroke(); ctx.setLineDash(new Array());
     ctx.fillStyle = '#fca5a5'; ctx.fillText('Cutoff ' + cutoff.toFixed(1) + ' ft', pad.left + 6, cutY - 6);
 
     ctx.fillStyle = '#94a3b8';
-    [0, 0.25, 0.5, 0.75, 1].forEach(frac => {
+    new Array(0, 0.25, 0.5, 0.75, 1).forEach(frac => {
       const idx = Math.min(dayPoints.length - 1, Math.round(frac * (dayPoints.length - 1)));
-      ctx.fillText(fmtTime(dayPoints[idx].time), Math.max(pad.left, xOf(idx) - 24), H - 6);
+      ctx.fillText(fmtTime(dayPoints.at(idx).time), Math.max(pad.left, xOf(idx) - 24), H - 6);
     });
 
     const now = new Date();
@@ -159,7 +159,7 @@
     if (localDateStr(now) === datePicker.value) {
       const mins = now.getHours() * 60 + now.getMinutes();
       const idx = Math.min(dayPoints.length - 1, Math.round((mins / 1440) * (dayPoints.length - 1)));
-      const cur = dayPoints[idx];
+      const cur = dayPoints.at(idx);
       const cx = xOf(idx), cy = yOf(cur.height);
       ctx.beginPath(); ctx.moveTo(cx, pad.top); ctx.lineTo(cx, H - pad.bottom);
       ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2; ctx.stroke();
@@ -167,7 +167,7 @@
       ctx.fillStyle = cur.height <= cutoff ? '#22c55e' : '#ef4444'; ctx.fill();
       const ok = cur.height <= cutoff;
       banner.className = 'banner ' + (ok ? 'safe' : 'danger');
-      banner.innerHTML = '<span>' + (ok ? 'GO — SAFE TO CLEAR' : 'NO-GO — BRIDGE TOO LOW') + '</span><span>Now: ' + cur.height.toFixed(1) + ' ft</span>';
+      banner.innerHTML = '<span>' + (ok ? 'GO - SAFE TO CLEAR' : 'NO-GO - BRIDGE TOO LOW') + '</span><span>Now: ' + cur.height.toFixed(1) + ' ft</span>';
     } else {
       banner.className = 'banner safe';
       banner.innerHTML = '<span>Viewing ' + datePicker.value + '</span><span>Cutoff: ' + cutoff.toFixed(1) + ' ft</span>';
@@ -176,9 +176,6 @@
     if (scrubX !== null) {
       const ratio = Math.max(0, Math.min(1, (scrubX - pad.left) / plotW));
       const idx = Math.round(ratio * (dayPoints.length - 1));
-      const p = dayPoints[idx];
+      const p = dayPoints.at(idx);
       ctx.beginPath(); ctx.moveTo(xOf(idx), pad.top); ctx.lineTo(xOf(idx), H - pad.bottom);
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
-      document.getElementById('scrubInfo').textContent = fmtTime(p.time) + ' — ' + p.height.toFixed(2) + ' ft (' + (p.height <= cutoff ? 'SAFE' : 'BLOCKED') + ')';
-    }
-
