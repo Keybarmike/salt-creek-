@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Silk Hope Tides" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Salt Creek Bridge Clearance</title>
+  <link rel="manifest" href='data:application/manifest+json,{"name":"Silk Hope Bridge Tides","short_name":"Silk Hope Tides","start_url":".","display":"standalone","background_color":"#0f172a","theme_color":"#0f172a"}' />
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --safe: #22c55e; --danger: #ef4444; --accent: #38bdf8; }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; display: flex; justify-content: center; }
+    .app { width: 100%; max-width: 540px; }
+    h1 { font-size: 1.25rem; margin: 0 0 4px; }
+    .sub { color: var(--muted); font-size: 0.85rem; margin-bottom: 14px; }
+    .banner { padding: 14px 16px; border-radius: 12px; font-weight: 700; font-size: 1rem; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+    .banner.safe { background: rgba(34, 197, 94, 0.18); border: 1px solid var(--safe); color: #86efac; }
+    .banner.danger { background: rgba(239, 68, 68, 0.2); border: 1px solid var(--danger); color: #fca5a5; }
+    .card { background: var(--card); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+    .controls { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    input[type="date"] { background: #0f172a; color: var(--text); border: 1px solid #334155; padding: 8px 10px; border-radius: 8px; font-size: 0.95rem; }
+    button { background: #334155; color: var(--text); border: none; padding: 8px 12px; border-radius: 8px; font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+    button.active { background: var(--accent); color: #0f172a; }
+    canvas { width: 100%; height: 240px; display: block; touch-action: none; }
+    .slider-row { margin-top: 10px; }
+    .slider-header { display: flex; justify-content: space-between; font-size: 0.88rem; margin-bottom: 6px; }
+    input[type="range"] { width: 100%; accent-color: var(--danger); }
+    .presets { display: flex; gap: 8px; margin-top: 8px; }
+    .windows { font-size: 0.92rem; line-height: 1.6; }
+    .windows strong { color: #fff; }
+    .scrub { text-align: center; font-size: 0.85rem; color: var(--accent); height: 20px; margin-top: 4px; font-weight: 600; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <h1>Salt Creek Bridge Clearance</h1>
+  <div class="sub">Silk Hope Ramp &bull; Fort Pulaski +3h 10m Offset</div>
+
+  <div id="statusBanner" class="banner safe">Loading NOAA tide data...</div>
+
+  <div class="card">
+    <div class="controls">
+      <input type="date" id="datePicker" />
+      <div>
+        <button id="todayBtn">Today</button>
+        <button id="tomorrowBtn">Tomorrow</button>
+      </div>
+    </div>
+    <canvas id="tideChart" width="600" height="300"></canvas>
+    <div id="scrubInfo" class="scrub">Tap or drag chart to inspect exact time</div>
+
+    <div class="slider-row">
+      <div class="slider-header">
+        <span>Red Cutoff Line (Max Clearance)</span>
+        <strong id="cutoffLabel" style="color:#f87171;">5.0 ft</strong>
+      </div>
+      <input type="range" id="cutoffSlider" min="3.0" max="7.5" step="0.1" value="5.0" />
+      <div class="presets">
+        <button onclick="setCutoff(5.0)">5.0 ft (Safe Buffer)</button>
+        <button onclick="setCutoff(5.8)">5.8 ft (Tight Limit)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card windows" id="windowsBox">Calculating safe windows...</div>
+</div>
+
+<script>
+  const OFFSET_MINUTES = 190; // +3h 10m from Fort Pulaski (8670870)
+  let dayPoints = [];
+  let cutoff = parseFloat(localStorage.getItem('silkHopeCutoff') || '5.0');
+
+  const datePicker = document.getElementById('datePicker');
+  const cutoffSlider = document.getElementById('cutoffSlider');
+  const cutoffLabel = document.getElementById('cutoffLabel');
+  const canvas = document.getElementById('tideChart');
+  const ctx = canvas.getContext('2d');
+
+  cutoffSlider.value = cutoff;
+  cutoffLabel.textContent = cutoff.toFixed(1) + ' ft';
+
+  function localDateStr(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function apiDateStr(d) {
+    return localDateStr(d).replace(/-/g, '');
+  }
+  function fmtTime(d) {
+    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+
+  function setCutoff(val) {
+    cutoff = parseFloat(val);
+    cutoffSlider.value = cutoff;
+    cutoffLabel.textContent = cutoff.toFixed(1) + ' ft';
+    localStorage.setItem('silkHopeCutoff', cutoff);
+    render();
+  }
+
+  cutoffSlider.addEventListener('input', (e) => setCutoff(e.target.value));
+  document.getElementById('todayBtn').onclick = () => { datePicker.value = localDateStr(new Date()); loadData(); };
+  document.getElementById('tomorrowBtn').onclick = () => { const t = new Date(); t.setDate(t.getDate() + 1); datePicker.value = localDateStr(t); loadData(); };
+  datePicker.addEventListener('change', loadData);
+
+  async function loadData() {
+    const sel = datePicker.value;
+    const [y, m, d] = sel.split('-').map(Number);
+    const start = new Date(y, m - 1, d - 1);
+    const end = new Date(y, m - 1, d + 1);
+
+    const url = `https://noaa.gov{apiDateStr(start)}&end_date=${apiDateStr(end)}&datum=MLLW&station=8670870&time_zone=lst_ldt&units=english&interval=15&format=json`;
+    try {
+      const res = await fetch(url);
+      const json = await res.json();
+      dayPoints = (json.predictions || []).map(p => {
+        const dt = new Date(p.t.replace(' ', 'T'));
+        dt.setMinutes(dt.getMinutes() + OFFSET_MINUTES);
+        return { time: dt, height: parseFloat(p.v) };
+      }).filter(p => localDateStr(p.time) === sel);
+      render();
+    } catch (err) {
+      document.getElementById('statusBanner').textContent = 'Offline or NOAA API unreachable';
+    }
+  }
+
+  function render(scrubX = null) {
+    if (!dayPoints.length) return;
+    const W = canvas.width, H = canvas.height;
+    const pad = { top: 20, right: 16, bottom: 28, left: 38 };
+    const plotW = W - pad.left - pad.right;
+    const plotH = H - pad.top - pad.bottom;
+
+    const minH = Math.min(-1, ...dayPoints.map(p => p.height));
+    const maxH = Math.max(8.5, ...dayPoints.map(p => p.height));
+    const yOf = (h) => pad.top + plotH - ((h - minH) / (maxH - minH)) * plotH;
+    const xOf = (i) => pad.left + (i / (dayPoints.length - 1)) * plotW;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // Grid & Y labels
+    ctx.strokeStyle = '#334155';
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '13px sans-serif';
+    ctx.lineWidth = 1;
+    for (let h = 0; h <= 8; h += 2) {
+      const y = yOf(h);
+      ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(W - pad.right, y); ctx.stroke();
+      ctx.fillText(h + 'ft', 4, y + 4);
+    }
+
+    // Tide Area Fill
+    ctx.beginPath();
+    ctx.moveTo(xOf(0), yOf(minH));
+    dayPoints.forEach((p, i) => ctx.lineTo(xOf(i), yOf(p.height)));
+    ctx.lineTo(xOf(dayPoints.length - 1), yOf(minH));
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+    ctx.fill();
+
+    // Tide Line
+    ctx.beginPath();
+    dayPoints.forEach((p, i) => i === 0 ? ctx.moveTo(xOf(i), yOf(p.height)) : ctx.lineTo(xOf(i), yOf(p.height)));
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Red Cutoff Line
+    const cutY = yOf(cutoff);
+    ctx.beginPath();
+    ctx.setLineDash([8, 6]);
+    ctx.moveTo(pad.left, cutY);
+    ctx.lineTo(W - pad.right, cutY);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#fca5a5';
+    ctx.fillText(`Cutoff ${cutoff.toFixed(1)} ft`, pad.left + 6, cutY - 6);
+
+    // X-axis time labels
+    ctx.fillStyle = '#94a3b8';
+    [0, 0.25, 0.5, 0.75, 1].forEach(frac => {
+      const idx = Math.min(dayPoints.length - 1, Math.round(frac * (dayPoints.length - 1)));
+      const x = xOf(idx);
+      ctx.fillText(fmtTime(dayPoints[idx].time), Math.max(pad.left, x - 24), H - 6);
+    });
+
+    // Current time marker if viewing Today
+    const now = new Date();
+    const banner = document.getElementById('statusBanner');
+    if (localDateStr(now) === datePicker.value) {
+      const mins = now.getHours() * 60 + now.getMinutes();
+      const idx = Math.min(dayPoints.length - 1, Math.round((mins / 1440) * (dayPoints.length - 1)));
+      const cur = dayPoints[idx];
+      const cx = xOf(idx), cy = yOf(cur.height);
+
+      ctx.beginPath(); ctx.moveTo(cx, pad.top); ctx.lineTo(cx, H - pad.bottom);
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2; ctx.stroke();
+
+      ctx.beginPath(); ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+      ctx.fillStyle = cur.height <= cutoff ? '#22c55e' : '#ef4444'; ctx.fill();
+
+      const ok = cur.height <= cutoff;
+      banner.className = 'banner ' + (ok ? 'safe' : 'danger');
+      banner.innerHTML = `<span>${ok ? 'GO — SAFE TO CLEAR' : 'NO-GO — BRIDGE TOO LOW'}</span><span>Now: ${cur.height.toFixed(1)} ft</span>`;
+    } else {
+      banner.className = 'banner safe';
+      banner.innerHTML = `<span>Viewing ${datePicker.value}</span><span>Cutoff: ${cutoff.toFixed(1)} ft</span>`;
+    }
+
+    // Scrub line
+    if (scrubX !== null) {
+      const ratio = Math.max(0, Math.min(1, (scrubX - pad.left) / plotW));
+      const idx = Math.round(ratio * (dayPoints.length - 1));
+      const p = dayPoints[idx];
